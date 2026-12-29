@@ -399,9 +399,14 @@ if menu == "Overview":
 colors = ["#059669", "#3165A5", "#E48B3B"]
 
 def plot(fig):
+    volume = [trace.name for trace in fig.data] == ["Sumber", "Bronze"]
     fig.update_layout(height=375, margin=dict(l=12,r=18,t=35,b=15),
                       legend=dict(orientation="h", y=1.04, x=0, title_text=""),
                       hovermode="closest")
+    if volume:
+        fig.update_layout(height=425, margin=dict(t=85),
+                          legend=dict(x=0.5, xanchor="center", y=1.06,
+                                      yanchor="bottom", bgcolor="rgba(0,0,0,0)"))
     st.plotly_chart(fig, width="stretch")
 
 def cards(*pairs):
