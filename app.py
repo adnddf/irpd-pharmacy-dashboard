@@ -361,9 +361,134 @@ if menu == "Overview":
         )
 
 # ==========================================
-# HALAMAN LAIN
-# ==========================================
+# Komponen analitik
+colors = ["#059669", "#3165A5", "#E48B3B"]
 
-else:
+def plot(fig):
+    fig.update_layout(height=375, margin=dict(l=12,r=18,t=35,b=15),
+                      legend=dict(orientation="h", y=1.04, x=0, title_text=""),
+                      hovermode="closest")
+    st.plotly_chart(fig, width="stretch")
+
+def cards(*pairs):
+    for col, (label, value) in zip(st.columns(len(pairs)), pairs):
+        col.metric(label, value)
+
+def detail(df, name):
+    with st.expander("Lihat data • " + name):
+        st.dataframe(df, hide_index=True, width="stretch")
+        st.download_button("Unduh CSV", df.to_csv(index=False).encode("utf-8-sig"),
+                           name + ".csv", "text/csv", key=name)
+
+def number(v):
+    return "—" if pd.isna(v) else f"{v:,.0f}".replace(",", ".")
+
+def choose_year(df):
+    year = st.selectbox("Tahun", ["Semua tahun"] + sorted(df.year.unique()))
+    return df if isinstance(year, str) else df[df.year == year]
+
+if menu == "Sales Analytics":
     st.title(menu)
-    st.info("Halaman sedang dalam tahap pengembangan.")
+    st.caption("Pendapatan harian dan pola penjualan menurut hari dalam seminggu")
+    h = harian.sort_values("full_date").copy()
+    h["year"] = h.full_date.dt.year
+    h = choose_year(h)
+    valid = h.dropna(subset=["nilai"])
+    peak = valid.loc[valid.nilai.idxmax()]
+    cards(("Pendapatan", rupiah_ringkas(valid.nilai.sum())),
+          ("Tertinggi per hari", rupiah_ringkas(peak.nilai)),
+          ("Tanggal puncak", peak.full_date.strftime("%d/%m/%Y")))
+    st.subheader("Pendapatan harian")
+    y = ["nilai"]
+    if st.checkbox("Tampilkan rata-rata 7 hari", True):
+        y.append("rerata_7")
+    plot(px.line(h.rename(columns={"nilai":"Harian","rerata_7":"Rerata 7 hari"}),
+                 x="full_date", y=["Harian","Rerata 7 hari"][:len(y)],
+                 labels={"value":"Rupiah","full_date":""},color_discrete_sequence=colors))
+    st.caption(f"{h.nilai.isna().sum()} hari tanpa nilai penjualan dikeluarkan dari perhitungan rata-rata.")
+    st.subheader("Rata-rata pendapatan per hari")
+    weekdays = valid.groupby(valid.full_date.dt.dayofweek).nilai.mean().reindex(range(7))
+    weekdays.index = "Senin Selasa Rabu Kamis Jumat Sabtu Minggu".split()
+    plot(px.bar(x=weekdays.index.tolist(),y=weekdays.values,
+                labels={"x":"","y":"Rupiah"},color_discrete_sequence=colors))
+    detail(h, "Penjualan harian")
+    st.subheader("Produk unggulan dan kategori • seluruh periode")
+    rank = st.radio("Urutkan berdasarkan", ["Total Penjualan","Hari Terjual"],horizontal=True)
+    st.dataframe(produk.sort_values(rank,ascending=False),hide_index=True,width="stretch")
+    detail(kategori,"Kategori")
+
+elif menu == "Inventory Analytics":
+    st.title(menu)
+    st.caption("Pilih satu satuan agar jumlah masuk dan keluar dapat dibandingkan.")
+    unit = st.selectbox("Satuan", stok.unit_name.value_counts().index.tolist())
+    s = choose_year(stok[stok.unit_name == unit]).sort_values("periode")
+    p = penjualan_stok
+    p = p[(p.unit_name == unit) & p.year.isin(s.year.unique())].copy()
+    p["label"] = p.drug_name.fillna("Tanpa nama").astype(str)+" • "+p.drug_code.astype(str)
+    pick = st.selectbox("Cari nama atau kode produk", ["Semua produk"]+sorted(p.label.unique()))
+    d = s if pick=="Semua produk" else p[p.label==pick].sort_values("periode")
+    a,b = [d[k].sum(min_count=1) for k in ("masuk","keluar")]
+    cards(("Masuk",number(a)),("Keluar",number(b)),("Selisih arus",number(a-b)))
+    st.subheader("Pergerakan bulanan • "+str(unit))
+    cols = ["masuk","keluar"] + (["terjual"] if "terjual" in d else [])
+    plot(px.bar(d,x="periode",y=cols,barmode="group",color_discrete_sequence=colors,
+                labels={"periode":"","value":str(unit)}))
+    st.caption("Selisih arus bukan saldo akhir. Nilai kosong berarti data tidak tersedia. Penjualan dapat tercakup dalam stok keluar sehingga keduanya tidak dijumlahkan.")
+    detail(d,"Pergerakan stok")
+
+elif menu == "Predictive Analytics":
+    st.title(menu)
+    score = get_data("testing").iloc[0]
+    st.caption("Prediksi penjualan per kombinasi produk dan satuan untuk "+
+               pd.to_datetime(prediksi.prediction_date).min().strftime("%d/%m/%Y"))
+    cards(("Model uji",score.Model),("Kombinasi",number(len(prediksi))),
+          ("MAE uji",f"{score.MAE:.3f}"),("RMSE uji",f"{score.RMSE:.3f}"))
+    unit = st.selectbox("Satuan",prediksi.unit_name.value_counts().index.tolist())
+    query = st.text_input("Cari nama atau kode produk").strip()
+    d = prediksi[prediksi.unit_name==unit].copy()
+    d["Produk"] = d.drug_name.astype(str)+" • "+d.drug_code.astype(str)
+    d = d[d.Produk.str.contains(query,regex=False,case=False)].sort_values("prediction",ascending=False)
+    if d.empty:
+        st.info("Produk tidak ditemukan dalam satuan ini. Coba ganti satuan atau kata pencarian.")
+    else:
+        st.subheader("Prediksi tertinggi • "+str(unit))
+        plot(px.bar(d.head(10).iloc[::-1],x="prediction",y="Produk",orientation="h",
+                    labels={"prediction":"Perkiraan jumlah","Produk":""},color_discrete_sequence=colors))
+        st.caption(f"{len(d)} hasil. Nilai desimal adalah estimasi model.")
+        detail(d,"Prediksi terfilter")
+    st.subheader("Perbandingan model pada data validasi")
+    metric = st.radio("Metrik galat",["MAE","RMSE","MAE_positif"],horizontal=True)
+    v = get_data("validasi").sort_values(metric)
+    plot(px.bar(v,x="Model",y=metric,color_discrete_sequence=colors))
+    st.caption("Semakin kecil galat, semakin baik. Hasil pengujian akhir tersedia untuk model Linear.")
+    for name in ["testing","per_satuan","split","cakupan"]:
+        detail(get_data(name),name)
+
+elif menu == "Big Data Monitoring":
+    st.title(menu)
+    st.caption("Ringkasan log ingestion yang tersimpan di GitHub. Data diperbarui saat file Parquet diganti.")
+    vol = get_data("volume")
+    vel = get_data("velocity").sort_values("batch_id")
+    log = get_data("ingestion")
+    mb = vol.ukuran_file_sumber_mb.sum()
+    bronze = vol.ukuran_bronze_mb.sum()
+    cards(("Baris sumber",number(vol.jumlah_baris.sum())),("Sumber",f"{mb:.2f} MB"),
+          ("Bronze",f"{bronze:.2f} MB"),("Penghematan",f"{100*(1-bronze/mb):.1f}%"))
+    st.subheader("Volume • ukuran penyimpanan")
+    plot(px.bar(vol.rename(columns={"ukuran_file_sumber_mb":"Sumber","ukuran_bronze_mb":"Bronze"}),
+                x="dataset",y=["Sumber","Bronze"],barmode="group",color_discrete_sequence=colors,
+                labels={"value":"MB","dataset":""}))
+    detail(vol,"Volume")
+    st.subheader("Velocity • simulasi streaming")
+    speed = vel.jumlah_baris.sum()*1000/vel.durasi_ms.sum()
+    cards(("Batch",len(vel)),("Baris diproses",number(vel.jumlah_baris.sum())),
+          ("Baris/detik",number(speed)))
+    field = st.radio("Tampilkan",["baris_diproses_per_detik","durasi_ms","jumlah_baris"],horizontal=True)
+    plot(px.line(vel,x="batch_id",y=field,markers=True,color_discrete_sequence=colors))
+    detail(vel,"Velocity")
+    st.subheader("Pemeriksaan jumlah baris sumber dan Bronze")
+    if len(log) and log.baris_sumber.eq(log.baris_bronze).all():
+        st.success(f"Jumlah baris cocok untuk {len(log)} dataset pada log ingestion.")
+    else:
+        st.warning("Periksa selisih jumlah baris atau log yang kosong.")
+    st.dataframe(log,hide_index=True,width="stretch")
