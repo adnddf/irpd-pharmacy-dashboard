@@ -56,6 +56,40 @@ h1, h2, h3 {
     color: #0F172A;
 }
 
+
+/* Kontras sidebar pada tema terang maupun gelap */
+[data-testid="stSidebar"] :is(h2,p,small,label,span,[data-testid="stCaptionContainer"]) {
+    color: #10382F !important;
+}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+    font-size: 0.94rem !important;
+    color: #31594F !important;
+}
+[data-testid="stSidebar"] [role="radiogroup"] label {
+    padding: 6px 8px;
+    border-radius: 8px;
+}
+[data-testid="stSidebar"] [role="radiogroup"] label p {
+    font-size: 1rem !important;
+    font-weight: 500;
+    line-height: 1.45;
+    white-space: normal;
+}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
+    background: #C3F2DC;
+}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) p {
+    color: #064733 !important;
+    font-weight: 700;
+}
+[data-testid="stMetric"] :is(label, label p) {color:#243D38 !important;}
+[data-testid="stMetricValue"] {color:#047857 !important;}
+@media print {
+    [data-testid="stSidebar"] {print-color-adjust:exact; -webkit-print-color-adjust:exact;}
+    [data-testid="stMetric"] {padding:6px !important;box-shadow:none;}
+    [data-testid="stMetricValue"] {font-size:16px !important;}
+    [data-testid="stMetric"] label p {font-size:12px !important;}
+}
 </style>
 """, unsafe_allow_html=True)
 
